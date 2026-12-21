@@ -267,6 +267,13 @@ export function editorPackages(): Map<string, EPackage> {
   return packages;
 }
 
+/**
+ * The nsURIs of the packages of installed store bundles (their editor parts come from the server,
+ * remote-editor.ts): a model with an element of one of them runs in the engine, as on the server
+ * (FlowServer.isEngineModel counts the packages of active JavaScript store bundles).
+ */
+export const storePackages = new Set<string>();
+
 /** True when the editor knows the classes of this namespace (core or a loaded bundle). */
 export const isKnownNamespace = (nsURI: string | undefined): boolean => !!nsURI && editorPackages().has(nsURI);
 

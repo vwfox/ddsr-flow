@@ -443,6 +443,20 @@ export class BundleStore {
     return out;
   }
 
+  /**
+   * The packages (nsURIs) that active JavaScript bundles with element handlers bring along:
+   * a model with an element of one of them runs in the engine (like wasmClasses).
+   */
+  engineNsURIs(): Set<string> {
+    const out = new Set<string>();
+    for (const rt of this.runtime.values()) {
+      if (rt.status !== 'active' || !rt.manifest || isWasmManifest(rt.manifest)) continue;
+      if (!(rt.manifest.provides ?? []).some((p) => p.id === 'flow.engine.ElementHandler')) continue;
+      for (const pkg of rt.models?.added ?? []) { const ns = pkg.getNsURI(); if (ns) out.add(ns); }
+    }
+    return out;
+  }
+
   /** Downloads and checks all files of a version and puts them into its directory (all or nothing). */
   private async download(repo: RepositoryConfig, entry: IndexEntry, manifest: BundleManifestFile, manifestBytes: Uint8Array): Promise<void> {
     const files: Array<{ path: string; bytes: Uint8Array }> = [];

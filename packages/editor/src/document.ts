@@ -10,7 +10,7 @@ import {
 import { ContractsResource, servicesPackage } from '@ddsr-flow/catalog';
 import { validate, type Problem } from '@ddsr-flow/m2t';
 import { validateForEngine } from './engine-registry';
-import { isKnownNamespace } from './editor-bundles';
+import { isKnownNamespace, storePackages } from './editor-bundles';
 import {
   extractUnknown, hasUnknown, lossesOf, lostHrefs, restoreAttributes, restoreProxyTypes, restoreUnknown, type KeptAttribute, type KeptUnknown, type UnknownElement,
 } from './unknown';
@@ -290,6 +290,8 @@ export class FlowDocument {
   /** True when the model has instance sources, boxes, log nodes, manual starts or a set with an empty path (the server deploys it to the engine). */
   usesEngine(): boolean {
     if (this.unknown.size) return true; // an element of a bundle: the engine runs it
+    // an element of a package of an installed store bundle: the engine runs it (as on the server)
+    if (storePackages.size && this.all().some((o) => storePackages.has(o.eClass().getEPackage()?.getNsURI() ?? ''))) return true;
     return this.all().some((o) => isA(o, 'InstanceSource') || isA(o, 'InstanceBox') || isA(o, 'LogTask') || isA(o, 'FilterTask') || isA(o, 'ManualEventDefinition')
       || isA(o, 'SerializeTask') || isA(o, 'CastTask')
       // the other classes that only the engine runs (signals, state machines, forms and pages, …)

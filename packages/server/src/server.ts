@@ -447,13 +447,24 @@ export class FlowServer {
     return this.engine.deploy(files.defs as never, name, bindingResolver(files.binding));
   }
 
-  /** True when the stored model has instance sources or boxes, or an element of a WASM bundle: the engine runs it. */
+  /**
+   * True when the stored model has instance sources or boxes, an element of a WASM bundle or an
+   * element of a package that an installed JavaScript bundle with handlers brings: the engine runs it.
+   */
   isEngineModel(name: string): boolean {
-    const model = this.model(name);
+    return this.runsInEngine(this.model(name));
+  }
+
+  /** isEngineModel for a loaded model. */
+  private runsInEngine(model: EObject): boolean {
     if (usesEngine(model)) return true;
     const wasm = this.store?.wasmClasses();
-    if (!wasm?.size) return false;
-    return [model, ...model.eAllContents()].some((o) => wasm.has(`${o.eClass().getEPackage()?.getNsURI() ?? ''}#${o.eClass().getName() ?? ''}`));
+    const packages = this.store?.engineNsURIs();
+    if (!wasm?.size && !packages?.size) return false;
+    return [model, ...model.eAllContents()].some((o) => {
+      const ns = o.eClass().getEPackage()?.getNsURI() ?? '';
+      return !!packages?.has(ns) || !!wasm?.has(`${ns}#${o.eClass().getName() ?? ''}`);
+    });
   }
 
   private engineEvent(event: EngineEvent): void {
@@ -506,7 +517,7 @@ export class FlowServer {
       for (const key of keys) await this.forms.ensureClass(key);
       defs = this.model(name);
     }
-    if (usesEngine(defs)) {
+    if (this.runsInEngine(defs)) {
       const red = [...defs.eAllContents()].some((o) => o.eClass().getName() === 'RedTask') ? redProblems(defs, await this.redDefs.all()) : [];
       if (this.options.catalogCheck === false) return [...validateForEngine(defs as never, { registry: this.engineRegistry }), ...red];
       const { types, problems } = await this.typesOf(defs);
