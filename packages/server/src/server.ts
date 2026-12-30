@@ -69,10 +69,10 @@ import { basename, dirname, join } from 'node:path';
 import { createRequire } from 'node:module';
 import express, { type Request, type Response } from 'express';
 import type { EObject } from '@emfts/core';
-import { Broker, catalogModel, get, implementationKey, all, liveOperations, servicesPackage } from '@ddsr-flow/catalog';
+import { Broker, catalogModel, get, implementationKey, all, liveOperations, servicesPackage, sharedCatalogStore } from '@ddsr-flow/catalog';
 import { BINDING_EXT, DIAGRAM_EXT, bindingResolver, brokerFor, hasLegacyBinding, hasLegacyLayout, hasLegacyNamespaces, loadFlow, loadXmi, migrateFlow, type FlowFiles } from '@ddsr-flow/model';
 import { toFlows, validate, type Problem, type RedNode } from '@ddsr-flow/m2t';
-import { FlowClient, PayloadModels, localModelText, localModels, modelPathsFromEnv } from '@ddsr-flow/messaging';
+import { FlowClient, PayloadModels, brokerAccess, localModelText, localModels, modelPathsFromEnv } from '@ddsr-flow/messaging';
 import { Engine, EngineValidationError, TriggerError, applyLive, coreRegistry, emptyLive, oracleFromCatalog, usesEngine, validate as validateForEngine, type EngineEvent, type LiveState, type TypeOracle } from '@ddsr-flow/engine';
 import { STATE_STORE } from '@ddsr-flow/engine-states';
 import { FileStateStore } from '@ddsr-flow/engine-states/file-store';
@@ -359,7 +359,7 @@ export class FlowServer {
   broker(url: string, callBase?: string): Broker {
     const key = `${url}|${callBase ?? ''}`;
     let b = this.brokers.get(key);
-    if (!b) this.brokers.set(key, (b = new Broker({ url, callBase })));
+    if (!b) this.brokers.set(key, (b = new Broker({ url, callBase, fetcher: brokerAccess().serviceFetcher, store: sharedCatalogStore({ url, fetcher: brokerAccess().fetcher }) })));
     return b;
   }
 
@@ -960,11 +960,17 @@ export class FlowServer {
       const url = String(req.query.url ?? '');
       if (/^https?:\/\//.test(url)) {
         try {
-          const r = await fetch(`${url.replace(/\/+$/, '')}/models?nsURI=${encodeURIComponent(nsUri)}`, { headers: { accept: 'application/xml' } });
+          const r = await (brokerAccess().fetcher ?? fetch)(`${url.replace(/\/+$/, '')}/models?nsURI=${encodeURIComponent(nsUri)}`, { headers: { accept: 'application/xml' } });
           if (r.ok) return res.type('application/xml').send(await r.text());
         } catch { /* no model from the broker */ }
       }
       res.status(404).json({ error: `no payload model ${nsUri}` });
+    });
+    // The broker a new flow gets (DDSR_BROKER_URL, DDSR_MQTT_URL); {}: the editor's own default. Only
+    // the URLs, never the login.
+    app.get('/api/broker-defaults', (_req, res) => {
+      res.set('cache-control', 'no-store');
+      res.json(brokerAccess().defaults ?? {});
     });
     // The tag service of the broker (tags.ts). The changes are open for all hosts, as save, deploy
     // and invoke are: the editor runs on another host than the server (the server on the device).

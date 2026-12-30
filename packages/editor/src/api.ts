@@ -48,6 +48,12 @@ export class Api {
     return r.text();
   }
 
+  /** The broker for new flows, as the server is configured; {} when it names none (or is older). */
+  async brokerDefaults(): Promise<{ url?: string; mqttUrl?: string }> {
+    const r = await this.fetcher(`${this.base}/broker-defaults`);
+    return r.ok ? await r.json() as { url?: string; mqttUrl?: string } : {};
+  }
+
   /** The display model of a stored flow (.flowdi), or undefined when it has none. */
   async loadDiagram(name: string): Promise<string | undefined> {
     const r = await this.fetcher(`${this.base}/flows/${encodeURIComponent(name)}/diagram`);

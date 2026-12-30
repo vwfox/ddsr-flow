@@ -15,6 +15,7 @@ import { MqttEventSource, MqttFlavorPlugin } from '@ddsr/transport-mqtt';
 import {
   CatalogStore, buildRequest, idMatcher, operationCallsVia, quietUnresolved, sharedCatalogStore, type Catalog,
 } from '@ddsr-flow/catalog';
+import { brokerAccess, mqttsUrl } from './broker-access.js';
 import { PayloadModels } from './payload-models.js';
 import { classifierAt, toPlain, typeNamespaces, withLiterals, xmiToPlain } from './plain-values.js';
 import { RestStream, readEvent, type Decoded } from './rest-stream.js';
@@ -51,6 +52,10 @@ export interface MessagingOptions {
    * changes the registry it gets).
    */
   catalogStore?: CatalogStore | 'private';
+  /**
+   * Default: the global fetch; for the broker itself (catalog, models, events) with the login of this
+   * process (broker-access.ts). A call of a service never carries that login.
+   */
   fetcher?: typeof fetch;
   log?: (message: string) => void;
 }
@@ -101,14 +106,15 @@ export class Messaging {
   readonly models: PayloadModels;
 
   constructor(readonly options: MessagingOptions) {
-    this.fetcher = options.fetcher ?? ((...a) => fetch(...a));
+    const fetcher = options.fetcher ?? brokerAccess().fetcher;
+    this.fetcher = fetcher ?? ((...a) => fetch(...a));
     this.log = options.log ?? (() => undefined);
     const given = options.catalogStore;
     this.ownsStore = !(given instanceof CatalogStore);
     this.catalogStore = given instanceof CatalogStore ? given
       : given === 'private'
-        ? new CatalogStore({ url: options.brokerUrl, fetcher: options.fetcher, ttlMs: options.catalogTtlMs, log: this.log }).acquire()
-        : sharedCatalogStore({ url: options.brokerUrl, fetcher: options.fetcher, ttlMs: options.catalogTtlMs, log: this.log });
+        ? new CatalogStore({ url: options.brokerUrl, fetcher, ttlMs: options.catalogTtlMs, log: this.log }).acquire()
+        : sharedCatalogStore({ url: options.brokerUrl, fetcher, ttlMs: options.catalogTtlMs, log: this.log });
     this.models = new PayloadModels({
       paths: options.modelPaths,
       log: this.log,
@@ -333,7 +339,7 @@ export class Messaging {
     const label = `${contract}.${operation} of ${impl}`;
     const settings = this.options.restStream ?? {};
     return new RestStream({
-      label, url, fetcher: this.fetcher, log: this.log,
+      label, url, fetcher: this.options.fetcher ?? brokerAccess().serviceFetcher, log: this.log, // a service call
       init: { ...init, headers: { ...(init.headers as Record<string, string>), accept: 'text/event-stream' } },
       delivery: delivery === 'STREAM' ? 'STREAM' : 'BROADCAST',
       overflow: String(t.operation.returnValue?.overflow ?? 'DISCARD_OLDEST'),
@@ -382,6 +388,8 @@ export class Messaging {
       brokerUrl: this.options.callBrokerUrl,
       originLabel: this.options.originLabel ?? 'ddsr-flow',
       timeoutMs: this.options.timeoutMs,
+      consumer: brokerAccess().consumer,
+      clientFactory: brokerAccess().clientFactory,
       log: this.log,
     });
     return this.plugin.invoke(t.operation, args, t.flavor, t.operationFlavor);
@@ -391,7 +399,7 @@ export class Messaging {
     const transport = this.options.events ?? 'sse';
     if (transport === 'none') return;
     const source: DdsrEventSource = transport === 'mqtt'
-      ? new MqttEventSource({ brokerUrl: required(this.options.mqttUrl, 'mqttUrl'), clientId: `ddsr-flow-${process.pid}-${Date.now()}`, log: this.log })
+      ? new MqttEventSource({ brokerUrl: mqttsUrl(required(this.options.mqttUrl, 'mqttUrl')), tls: brokerAccess().tlsFor(this.options.mqttUrl ?? ''), clientId: `ddsr-flow-${process.pid}-${Date.now()}`, log: this.log })
       : new RestEventSource({ brokerUrl: this.options.brokerUrl, flavors: '', originLabel: this.options.originLabel ?? 'ddsr-flow', fetchFn: this.fetcher, log: this.log });
     // The broker over-delivers on purpose (e.g. an UNREGISTERING on the interface topic and on
     // _unknown); a flow fires once per transition.

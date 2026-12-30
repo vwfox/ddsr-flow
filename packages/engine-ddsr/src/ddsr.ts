@@ -7,7 +7,7 @@ import { all, get, refName } from '@ddsr-flow/catalog';
 import { SERVICE, type EngineBundle, type InstanceSourceConnector } from '@ddsr-flow/engine-spi';
 import type { CallTarget, Closable, Connector, Delivery, Instance, InstanceEvent, StreamSink } from '@ddsr-flow/engine-spi';
 import { durationMs, kind } from '@ddsr-flow/engine/expressions';
-import { FlowClient, type FlowClientOptions, type RegistryEvent } from '@ddsr-flow/messaging';
+import { FlowClient, brokerAccess, type FlowClientOptions, type RegistryEvent } from '@ddsr-flow/messaging';
 import { TagCache } from './tags.js';
 import { DDSR_NS, brokerOf, defaultBindings, validateDdsrSource } from './validation.js';
 
@@ -64,7 +64,7 @@ export class DdsrConnector implements Connector {
     this.ownsClient = !(client instanceof FlowClient);
     this.client = client instanceof FlowClient ? client : new FlowClient(client);
     const o = this.client.options;
-    this.tags = new TagCache({ url: o.url, fetcher: o.fetcher, ttlMs: options.tagTtlMs, log: options.log ?? o.log });
+    this.tags = new TagCache({ url: o.url, fetcher: o.fetcher ?? brokerAccess().fetcher, ttlMs: options.tagTtlMs, log: options.log ?? o.log });
   }
 
   private get contract() { return this.options.contract; }

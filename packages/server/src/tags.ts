@@ -20,6 +20,7 @@
 // asks the broker with a small number of requests at the same time.
 import type express from 'express';
 import type { Request, Response } from 'express';
+import { brokerAccess } from '@ddsr-flow/messaging';
 
 /** One element of an XML document: name (with prefix), attributes, children, text. */
 export interface XmlElement { name: string; attrs: Record<string, string>; children: XmlElement[]; text: string }
@@ -141,7 +142,9 @@ export class TagProxy {
     const target = `${root(url)}/tags/${path}${qs ? `?${qs}` : ''}`;
     let r: globalThis.Response;
     try {
-      r = await (this.options.fetcher ?? globalThis.fetch)(target, {
+      // the server's own login only to read: a change needs the login of who makes it
+      const own = method === 'GET' ? brokerAccess().fetcher : undefined;
+      r = await (this.options.fetcher ?? own ?? globalThis.fetch)(target, {
         method, headers: { accept: 'application/xml', ...(auth ? { authorization: auth } : {}) }, signal: AbortSignal.timeout(10_000),
       });
     } catch (err) {

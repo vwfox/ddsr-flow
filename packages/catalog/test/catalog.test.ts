@@ -41,6 +41,17 @@ describe('catalog of the Pi broker (fixture, 2026-11-16)', () => {
     expect(JSON.parse(init.body as string)).toEqual({ onTime: 50, offWaitTime: 0 });
   });
 
+  it('puts the parameters of a QUERY binding into the query of a POST', () => {
+    const call = { key: 'notify', group: '', contract: 'N', operation: 'notify', method: 'POST', url: 'http://h/notify', consumes: 'application/json', delivery: 'VALUE' };
+    const input = (name: string, query?: string) => ({ name, type: 'EString', kind: 'string' as const, optional: true, query });
+    const all = buildRequest({ ...call, inputs: [input('title', 'title'), input('text', 'msg')] }, { title: 'Fenster & Tür', text: 'a=b' });
+    expect(all.url).toBe('http://h/notify?title=Fenster%20%26%20T%C3%BCr&msg=a%3Db');
+    expect(all.init.body).toBeUndefined();
+    const some = buildRequest({ ...call, inputs: [input('title', 'title'), input('text')] }, { title: 'x', text: 'y' });
+    expect(some.url).toBe('http://h/notify?title=x');
+    expect(JSON.parse(some.init.body as string)).toEqual({ text: 'y' });
+  });
+
   it('Broker refuses ambiguous selectors and unknown operations', async () => {
     const fetcher = (async () => new Response(xmi)) as typeof fetch;
     const broker = new Broker({ url: 'http://broker', fetcher });

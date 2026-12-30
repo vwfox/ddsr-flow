@@ -12,6 +12,8 @@ export interface OperationInput {
   kind: InputKind;
   optional: boolean;
   description?: string;
+  /** ddsr-flow: the name in the query, when the binding puts the parameter there. */
+  query?: string;
 }
 
 export interface OperationCall {
@@ -70,6 +72,16 @@ function byIndex(parameters: EObject[]): EObject[] {
     .map(({ parameter }) => parameter);
 }
 
+/** ddsr-flow: the parameters the binding puts into the query, with their names there. BODY is the model's default. */
+function queryNames(binding: EObject): Map<string, string> {
+  const names = new Map<string, string>();
+  for (const b of all(binding, 'parameterBindings')) {
+    const name = get(get(b, 'parameter') as EObject | undefined, 'name') as string | undefined;
+    if (name && text(get(b, 'binding')) === 'QUERY') names.set(name, (get(b, 'wireName') as string | undefined) || name);
+  }
+  return names;
+}
+
 /** The call goes to callBase + host:port when a relay is set ("http://pi:8096/runtime"). */
 export function viaCallBase(host: string, callBase?: string): string {
   const base = typeof callBase === 'string' ? callBase.trim() : '';
@@ -94,6 +106,7 @@ export function operationCallsVia(implementation: EObject, callBase: string | un
       for (let n = 2; seen.has(key); n++) key = `${get(binding, 'name') ?? operationName}#${n}`;
       seen.add(key);
       const group = key.includes('.') ? key.slice(0, key.lastIndexOf('.')) : '';
+      const query = queryNames(binding);
       const owner = operation?.eContainer() as EObject | undefined;
       return {
         key,
@@ -103,7 +116,8 @@ export function operationCallsVia(implementation: EObject, callBase: string | un
         description: get(operation, 'description') ?? undefined,
         method: text(get(binding, 'method')) || 'POST',
         url: base + (get(binding, 'path') ?? ''),
-        inputs: byIndex(all(operation, 'parameters')).map(inputOf),
+        inputs: byIndex(all(operation, 'parameters')).map(inputOf)
+          .map((i) => (query.has(i.name) ? { ...i, query: query.get(i.name) } : i)),
         consumes: (all<string>(binding, 'consumes')[0] as string | undefined) ?? 'application/json',
         delivery: text(get(get(operation, 'returnValue'), 'delivery')) || 'VALUE',
       };
@@ -124,6 +138,11 @@ export function coerce(input: OperationInput, value: unknown): unknown {
   return value;
 }
 
+function withQuery(url: string, values: Array<[string, unknown]>): string {
+  if (!values.length) return url;
+  return url + (url.includes('?') ? '&' : '?') + values.map(([k, v]) => `${encodeURIComponent(k)}=${encodeURIComponent(String(v))}`).join('&');
+}
+
 export function buildRequest(call: OperationCall, args: Record<string, unknown>): { url: string; init: RequestInit } {
   const values: Record<string, unknown> = {};
   for (const input of call.inputs) {
@@ -136,11 +155,15 @@ export function buildRequest(call: OperationCall, args: Record<string, unknown>)
     return encodeURIComponent(value === undefined ? '' : String(value));
   });
   const method = call.method.toUpperCase();
+  const queryOf = new Map(call.inputs.flatMap((i) => (i.query ? [[i.name, i.query] as const] : [])));
   if (method === 'GET' || method === 'DELETE') {
-    const query = Object.entries(values).map(([k, v]) => `${encodeURIComponent(k)}=${encodeURIComponent(String(v))}`);
-    if (query.length) url += (url.includes('?') ? '&' : '?') + query.join('&');
-    return { url, init: { method, headers: { accept: 'application/json' } } };
+    return { url: withQuery(url, Object.entries(values).map(([k, v]) => [queryOf.get(k) ?? k, v])), init: { method, headers: { accept: 'application/json' } } };
   }
+  // ddsr-flow: what the binding puts into the query goes there, the rest into the body
+  const inQuery = Object.entries(values).filter(([k]) => queryOf.has(k));
+  url = withQuery(url, inQuery.map(([k, v]) => [queryOf.get(k)!, v]));
+  for (const [k] of inQuery) delete values[k];
+  if (call.inputs.length && call.inputs.every((i) => i.query)) return { url, init: { method, headers: { accept: 'application/json' } } };
   // ddsr-flow: a single modelled argument is the body itself (the Matter runtime expects the
   // command struct, e.g. OnWithTimedOffCommand, not {request: {...}}).
   const objects = call.inputs.filter((i) => i.kind === 'object');
