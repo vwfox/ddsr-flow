@@ -11,6 +11,7 @@ import {
   type ServiceProvider,
 } from '@ddsr/model';
 import { MqttOperationServer, type OperationHandlers } from '@ddsr/transport-mqtt';
+import { brokerAccess } from './broker-access.js';
 import { Messaging } from './messaging.js';
 
 export interface FlowProviderOptions {
@@ -138,6 +139,7 @@ export class FlowProvider {
     this.server = new MqttOperationServer(flavor, handlers, {
       clientId: `ddsr-flow-${id.replace(/[^A-Za-z0-9]+/g, '-')}-${process.pid}`,
       originLabel: this.options.originLabel ?? 'ddsr-flow',
+      clientFactory: brokerAccess().clientFactory,
       log: (m) => log(`mqtt: ${m}`),
     });
     await this.server.start();
@@ -146,6 +148,7 @@ export class FlowProvider {
       requestor: `ddsr-flow:${id}`,
       originLabel: this.options.originLabel ?? 'ddsr-flow',
       sessionIntervalSeconds: 0,
+      fetchFn: brokerAccess().fetcher,
     });
     try {
       if (this.options.ownContract) await this.client.catalog.ensureEntry(contract);

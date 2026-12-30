@@ -9,7 +9,7 @@ import type { CatalogModel } from '@ddsr-flow/catalog';
 import { Api, type CatalogView, type NodeType, type StoredFlow } from './api';
 import { FlowDocument, isA, kind } from './document';
 import { connect, containerAt, place, remove, type Ports } from './ops';
-import { brokerOf, canDropClass, CLASS_KEY, dropClass, paletteItems } from './palette';
+import { brokerOf, canDropClass, CLASS_KEY, dropClass, paletteItems, setBrokerDefaults } from './palette';
 import { classNameOf, instanceTitle, isBox, isInstance, isSource, portKey, shortClass, wiredPorts } from './instance';
 import { choosePort, chosen, type PortSide } from './boxes';
 import { labelOfRef } from './catalog-refs';
@@ -692,7 +692,7 @@ onMounted(async () => {
   document.addEventListener('copy', onCopy);
   document.addEventListener('cut', onCut);
   document.addEventListener('paste', onPaste);
-  await loadBundles();
+  await Promise.all([loadBundles(), api.brokerDefaults().then(setBrokerDefaults).catch(() => undefined)]);
   await refresh().catch((err) => { status.value = `Cannot reach the server: ${(err as Error).message}`; });
   const first = new URLSearchParams(location.search).get('flow') ?? flows.value[0]?.name;
   if (first) await openStored(first);

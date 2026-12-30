@@ -51,14 +51,21 @@ export function brokerOf(doc: FlowDocument): Broker {
   return doc.brokers()[0] ?? newBroker(doc);
 }
 
-/** A new broker in the binding model, with the settings of the local stack. */
+/** The broker of the server (GET /api/broker-defaults), for new flows. */
+let serverBroker: { url?: string; mqttUrl?: string } = {};
+export function setBrokerDefaults(defaults: { url?: string; mqttUrl?: string }): void {
+  serverBroker = defaults;
+}
+
+/** A new broker in the binding model: the server's own, else with the settings of the local stack. */
 export function newBroker(doc: FlowDocument): Broker {
   // the local stack (dev/docker-compose.yml): registry events and calls over its Mosquitto, so
-  // instance sources see plugs come and go and push values arrive without editing the broker first
-  const b = createBroker({
-    id: doc.newId('broker'), name: doc.brokers().length ? doc.newId('broker') : 'broker', url: 'http://localhost:18887/ddsr/rest',
-    events: 'MQTT', transport: 'MESSAGING', mqttUrl: 'mqtt://localhost:18830',
-  });
+  // instance sources see plugs come and go and push values arrive without editing the broker first;
+  // the server's own broker: its events over SSE, which goes with the same login as the catalog
+  const settings = serverBroker.url
+    ? { url: serverBroker.url, events: 'SSE' as const, ...(serverBroker.mqttUrl ? { transport: 'MESSAGING' as const, mqttUrl: serverBroker.mqttUrl } : {}) }
+    : { url: 'http://localhost:18887/ddsr/rest', events: 'MQTT' as const, transport: 'MESSAGING' as const, mqttUrl: 'mqtt://localhost:18830' };
+  const b = createBroker({ id: doc.newId('broker'), name: doc.brokers().length ? doc.newId('broker') : 'broker', ...settings });
   doc.binding.bindings.add(b as never);
   return b;
 }

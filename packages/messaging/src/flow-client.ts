@@ -2,6 +2,7 @@
 // implementation offers; observation of state that is pushed where a contract broadcasts and
 // polled where not; registry events. Used by the Node-RED nodes (one per ddsr-broker).
 import { Broker, all, contractNamed, get, idMatcher, sharedCatalogStore, type CatalogStore } from '@ddsr-flow/catalog';
+import { brokerAccess } from './broker-access.js';
 import { Messaging, type EventTransport, type RegistryEvent } from './messaging.js';
 
 export interface FlowClientOptions {
@@ -52,7 +53,8 @@ export class FlowClient {
   private released = false;
 
   constructor(readonly options: FlowClientOptions) {
-    this.catalogStore = sharedCatalogStore({ url: options.url, fetcher: options.fetcher, log: options.log });
+    this.catalogStore = sharedCatalogStore({ url: options.url, fetcher: options.fetcher ?? brokerAccess().fetcher, log: options.log });
+    // the calls go without the login: options.fetcher, not the one of the catalog
     this.rest = new Broker({ url: options.url, callBase: options.callBase, fetcher: options.fetcher, store: this.catalogStore });
     this.messaging = new Messaging({
       brokerUrl: options.url, events: options.events ?? 'none', mqttUrl: options.mqttUrl,
